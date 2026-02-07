@@ -1,4 +1,4 @@
-import { useRef, useState, useEffect, useMemo } from 'react';
+import { useRef, useState, useEffect, useMemo, useCallback } from 'react';
 import { ArrowRight, Info } from 'react-feather';
 import { useNavigate } from 'react-router';
 import { useAuth } from '@/contexts/auth-context';
@@ -15,6 +15,11 @@ import { useDragDrop } from '@/hooks/use-drag-drop';
 import { ImageUploadButton } from '@/components/image-upload-button';
 import { ImageAttachmentPreview } from '@/components/image-attachment-preview';
 import { toast } from 'sonner';
+import { TemplateCards } from '@/components/home/template-cards';
+import { SuggestionChips } from '@/components/home/suggestion-chips';
+import { FeatureHighlights } from '@/components/home/feature-highlights';
+
+type StarterTab = 'templates' | 'suggestions';
 
 export default function Home() {
 	const navigate = useNavigate();
@@ -24,6 +29,7 @@ export default function Home() {
 	const [query, setQuery] = useState('');
 	const { user } = useAuth();
 	const { isLoadingCapabilities, capabilities, getEnabledFeatures } = useFeature();
+	const [starterTab, setStarterTab] = useState<StarterTab>('templates');
 
 	const modeOptions = useMemo<ProjectModeOption[]>(() => {
 		if (isLoadingCapabilities || !capabilities) return [];
@@ -64,11 +70,12 @@ export default function Home() {
 		accept: [...SUPPORTED_IMAGE_MIME_TYPES],
 	});
 
-
 	const placeholderPhrases = useMemo(() => [
-		"todo list app",
-		"F1 fantasy game",
-		"personal finance tracker"
+		"startup landing page",
+		"portfolio website",
+		"e-commerce store",
+		"blog with dark theme",
+		"SaaS dashboard",
 	], []);
 	const [currentPlaceholderPhraseIndex, setCurrentPlaceholderPhraseIndex] = useState(0);
 	const [currentPlaceholderText, setCurrentPlaceholderText] = useState("");
@@ -84,21 +91,18 @@ export default function Home() {
 		limit: 6,
 	});
 
-	// Discover section should appear only when enough apps are available and loading is done
 	const discoverReady = useMemo(() => !loading && (apps?.length ?? 0) > 5, [loading, apps]);
 
-	const handleCreateApp = (query: string, mode: ProjectType) => {
-		if (query.length > MAX_AGENT_QUERY_LENGTH) {
+	const handleCreateApp = useCallback((promptText: string, mode: ProjectType) => {
+		if (promptText.length > MAX_AGENT_QUERY_LENGTH) {
 			toast.error(
-				`Prompt too large (${query.length} characters). Maximum allowed is ${MAX_AGENT_QUERY_LENGTH} characters.`,
+				`Prompt too large (${promptText.length} characters). Maximum allowed is ${MAX_AGENT_QUERY_LENGTH} characters.`,
 			);
 			return;
 		}
 
-		const encodedQuery = encodeURIComponent(query);
+		const encodedQuery = encodeURIComponent(promptText);
 		const encodedMode = encodeURIComponent(mode);
-
-		// Encode images as JSON if present
 		const imageParam = images.length > 0 ? `&images=${encodeURIComponent(JSON.stringify(images))}` : '';
 		const intendedUrl = `/chat/new?query=${encodedQuery}&projectType=${encodedMode}${imageParam}`;
 
@@ -112,18 +116,29 @@ export default function Home() {
 			return;
 		}
 
-		// User is already authenticated, navigate immediately
 		navigate(intendedUrl);
-		// Clear images after navigation
 		clearImages();
-	};
+	}, [images, requireAuth, navigate, clearImages]);
 
-	// Auto-resize textarea based on content
+	const handleTemplateOrSuggestionSelect = useCallback((prompt: string) => {
+		setQuery(prompt);
+		if (textareaRef.current) {
+			textareaRef.current.focus();
+			textareaRef.current.style.height = 'auto';
+			// Defer height calculation to after state update
+			requestAnimationFrame(() => {
+				if (textareaRef.current) {
+					textareaRef.current.style.height = Math.min(textareaRef.current.scrollHeight, 300) + 'px';
+				}
+			});
+		}
+	}, []);
+
 	const adjustTextareaHeight = () => {
 		if (textareaRef.current) {
 			textareaRef.current.style.height = 'auto';
 			const scrollHeight = textareaRef.current.scrollHeight;
-			const maxHeight = 300; // Maximum height in pixels
+			const maxHeight = 300;
 			textareaRef.current.style.height =
 				Math.min(scrollHeight, maxHeight) + 'px';
 		}
@@ -141,23 +156,21 @@ export default function Home() {
 			if (currentPlaceholderText.length < currentPhrase.length) {
 				const timeout = setTimeout(() => {
 					setCurrentPlaceholderText(currentPhrase.slice(0, currentPlaceholderText.length + 1));
-				}, 100); // Typing speed
+				}, 100);
 				return () => clearTimeout(timeout);
 			} else {
-				// Pause before erasing
 				const timeout = setTimeout(() => {
 					setIsPlaceholderTyping(false);
-				}, 2000); // Pause duration
+				}, 2000);
 				return () => clearTimeout(timeout);
 			}
 		} else {
 			if (currentPlaceholderText.length > 0) {
 				const timeout = setTimeout(() => {
 					setCurrentPlaceholderText(currentPlaceholderText.slice(0, -1));
-				}, 50); // Erasing speed
+				}, 50);
 				return () => clearTimeout(timeout);
 			} else {
-				// Move to next phrase
 				setCurrentPlaceholderPhraseIndex((prev) => (prev + 1) % placeholderPhrases.length);
 				setIsPlaceholderTyping(true);
 			}
@@ -168,7 +181,7 @@ export default function Home() {
 
 	return (
 		<div className="relative flex flex-col items-center size-full">
-			{/* Dotted background pattern - extends to full viewport */}
+			{/* Dotted background pattern */}
 			<div className="fixed inset-0 text-accent z-0 opacity-20 pointer-events-none">
 				<svg width="100%" height="100%">
 					<defs>
@@ -179,45 +192,52 @@ export default function Home() {
 							width="12"
 							height="12"
 						>
-							<circle
-								cx="0"
-								cy="0"
-								r="1"
-								fill="currentColor"
-							></circle>
+							<circle cx="0" cy="0" r="1" fill="currentColor" />
 						</pattern>
 					</defs>
-					<rect
-						width="100%"
-						height="100%"
-						fill="url(#:S2:)"
-					></rect>
+					<rect width="100%" height="100%" fill="url(#:S2:)" />
 				</svg>
 			</div>
-			
+
 			<LayoutGroup>
+				{/* Hero + Prompt Section */}
 				<div className="rounded-md w-full max-w-2xl overflow-hidden">
 					<motion.div
 						layout
 						transition={{ layout: { duration: 0.5, ease: [0.22, 1, 0.36, 1] } }}
 						className={clsx(
 							"px-6 p-8 flex flex-col items-center z-10",
-							discoverReady ? "mt-48" : "mt-[20vh] sm:mt-[24vh] md:mt-[28vh]"
-						)}>
-						<h1 className="text-shadow-sm text-shadow-red-200 dark:text-shadow-red-900 text-accent font-medium leading-[1.1] tracking-tight text-5xl w-full mb-4 bg-clip-text bg-gradient-to-r from-text-primary to-text-primary/90">
-							What should we build today?
-						</h1>
+							discoverReady ? "mt-24" : "mt-16 sm:mt-20 md:mt-24"
+						)}
+					>
+						{/* Hero heading */}
+						<motion.div
+							initial={{ opacity: 0, y: 16 }}
+							animate={{ opacity: 1, y: 0 }}
+							transition={{ duration: 0.5 }}
+							className="w-full mb-2"
+						>
+							<h1 className="text-accent font-semibold leading-[1.1] tracking-tight text-4xl sm:text-5xl w-full">
+								Build any website with AI
+							</h1>
+							<p className="text-text-secondary/70 text-base mt-3 leading-relaxed max-w-lg">
+								Describe your website and watch it come to life. From landing pages to full web apps -- generated, previewed, and deployed in seconds.
+							</p>
+						</motion.div>
 
-						<form
+						{/* Prompt input */}
+						<motion.form
+							initial={{ opacity: 0, y: 12 }}
+							animate={{ opacity: 1, y: 0 }}
+							transition={{ duration: 0.4, delay: 0.1 }}
 							method="POST"
 							onSubmit={(e) => {
 								e.preventDefault();
-								const query = textareaRef.current!.value;
 								handleCreateApp(query, projectMode);
 							}}
-							className="flex z-10 flex-col w-full min-h-[150px] bg-bg-4 border border-accent/30 dark:border-accent/50 dark:bg-bg-2 rounded-[18px] shadow-textarea p-5 transition-all duration-200"
+							className="flex z-10 flex-col w-full min-h-[140px] bg-bg-4 border border-accent/30 dark:border-accent/50 dark:bg-bg-2 rounded-[18px] shadow-textarea p-5 mt-5 transition-all duration-200 focus-within:border-accent/50 dark:focus-within:border-accent/70"
 						>
-							<div 
+							<div
 								className={clsx(
 									"flex-1 flex flex-col relative",
 									isDragging && "ring-2 ring-accent ring-offset-2 rounded-lg"
@@ -230,10 +250,10 @@ export default function Home() {
 									</div>
 								)}
 								<textarea
-									className="w-full resize-none ring-0 z-20 outline-0 placeholder:text-text-primary/60 text-text-primary"
+									className="w-full resize-none ring-0 z-20 outline-0 placeholder:text-text-primary/40 text-text-primary text-[15px]"
 									name="query"
 									value={query}
-									placeholder={`Create a ${currentPlaceholderText}`}
+									placeholder={`Create a ${currentPlaceholderText}|`}
 									ref={textareaRef}
 									onChange={(e) => {
 										setQuery(e.target.value);
@@ -243,7 +263,6 @@ export default function Home() {
 									onKeyDown={(e) => {
 										if (e.key === 'Enter' && !e.shiftKey) {
 											e.preventDefault();
-											const query = textareaRef.current!.value;
 											handleCreateApp(query, projectMode);
 										}
 									}}
@@ -280,17 +299,17 @@ export default function Home() {
 									<button
 										type="submit"
 										disabled={!query.trim()}
-										className="bg-accent text-white p-1 rounded-md *:size-5 transition-all duration-200 hover:shadow-md disabled:opacity-50 disabled:cursor-not-allowed"
+										className="bg-accent text-white p-1.5 rounded-lg *:size-5 transition-all duration-200 hover:shadow-md hover:brightness-110 disabled:opacity-40 disabled:cursor-not-allowed"
 									>
 										<ArrowRight />
 									</button>
 								</div>
 							</div>
-						</form>
+						</motion.form>
 					</motion.div>
-
 				</div>
 
+				{/* Image upload info */}
 				<AnimatePresence>
 					{images.length > 0 && (
 						<motion.div
@@ -309,6 +328,81 @@ export default function Home() {
 					)}
 				</AnimatePresence>
 
+				{/* Starter section: Templates / Suggestions tabs */}
+				<motion.div
+					initial={{ opacity: 0, y: 10 }}
+					animate={{ opacity: 1, y: 0 }}
+					transition={{ duration: 0.4, delay: 0.25 }}
+					className="w-full max-w-2xl px-6 mt-6 z-10"
+				>
+					<div className="flex items-center gap-1 mb-4">
+						<button
+							type="button"
+							onClick={() => setStarterTab('templates')}
+							className={clsx(
+								'px-3 py-1.5 text-sm font-medium rounded-lg transition-all duration-200',
+								starterTab === 'templates'
+									? 'text-text-primary bg-bg-4 dark:bg-bg-2 shadow-sm'
+									: 'text-text-tertiary hover:text-text-secondary',
+							)}
+						>
+							Start from a template
+						</button>
+						<button
+							type="button"
+							onClick={() => setStarterTab('suggestions')}
+							className={clsx(
+								'px-3 py-1.5 text-sm font-medium rounded-lg transition-all duration-200',
+								starterTab === 'suggestions'
+									? 'text-text-primary bg-bg-4 dark:bg-bg-2 shadow-sm'
+									: 'text-text-tertiary hover:text-text-secondary',
+							)}
+						>
+							Prompt ideas
+						</button>
+					</div>
+
+					<AnimatePresence mode="wait">
+						{starterTab === 'templates' ? (
+							<motion.div
+								key="templates"
+								initial={{ opacity: 0, x: -8 }}
+								animate={{ opacity: 1, x: 0 }}
+								exit={{ opacity: 0, x: 8 }}
+								transition={{ duration: 0.2 }}
+							>
+								<TemplateCards onSelectTemplate={handleTemplateOrSuggestionSelect} />
+							</motion.div>
+						) : (
+							<motion.div
+								key="suggestions"
+								initial={{ opacity: 0, x: -8 }}
+								animate={{ opacity: 1, x: 0 }}
+								exit={{ opacity: 0, x: 8 }}
+								transition={{ duration: 0.2 }}
+							>
+								<SuggestionChips onSelectSuggestion={handleTemplateOrSuggestionSelect} />
+							</motion.div>
+						)}
+					</AnimatePresence>
+				</motion.div>
+
+				{/* Feature highlights */}
+				<motion.div
+					initial={{ opacity: 0 }}
+					animate={{ opacity: 1 }}
+					transition={{ duration: 0.5, delay: 0.4 }}
+					className="w-full max-w-2xl px-6 mt-10 z-10"
+				>
+					<FeatureHighlights />
+				</motion.div>
+
+				{/* Separator */}
+				<div className="w-full max-w-2xl px-6 mt-8 z-10">
+					<div className="h-px bg-border-primary/40" />
+				</div>
+
+				{/* Discover section */}
 				<AnimatePresence>
 					{discoverReady && (
 						<motion.section
@@ -318,11 +412,11 @@ export default function Home() {
 							animate={{ opacity: 1, height: "auto" }}
 							exit={{ opacity: 0, height: 0 }}
 							transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
-							className={clsx('max-w-6xl mx-auto px-4 z-10', images.length > 0 ? 'mt-10' : 'mt-16 mb-8')}
+							className={clsx('max-w-6xl mx-auto px-4 z-10 mt-8 mb-8')}
 						>
-							<div className='flex flex-col items-start'>
+							<div className="flex flex-col items-start">
 								<h2 className="text-2xl font-medium text-text-secondary/80">Discover Apps built by the community</h2>
-								<div ref={discoverLinkRef} className="text-md font-light mb-4 text-text-tertiary hover:underline underline-offset-4 select-text cursor-pointer" onClick={() => navigate('/discover')} >View All</div>
+								<div ref={discoverLinkRef} className="text-md font-light mb-4 text-text-tertiary hover:underline underline-offset-4 select-text cursor-pointer" onClick={() => navigate('/discover')}>View All</div>
 								<motion.div
 									layout
 									transition={{ duration: 0.4 }}
@@ -347,24 +441,17 @@ export default function Home() {
 				</AnimatePresence>
 			</LayoutGroup>
 
-			{/* Nudge towards Discover */}
 			{user && <CurvedArrow sourceRef={discoverLinkRef} target={{ x: 50, y: window.innerHeight - 60 }} />}
 		</div>
 	);
 }
 
 
-
 type ArrowProps = {
-	/** Ref to the source element the arrow starts from */
 	sourceRef: React.RefObject<HTMLElement | null>;
-	/** Target point in viewport/client coordinates */
 	target: { x: number; y: number };
-	/** Curve intensity (0.1 - 1.5 is typical) */
 	curvature?: number;
-	/** Optional pixel offset from source element edge */
 	sourceOffset?: number;
-	/** If true, hides the arrow when the source is offscreen/not measurable */
 	hideWhenInvalid?: boolean;
 };
 
@@ -400,13 +487,11 @@ export const CurvedArrow: React.FC<ArrowProps> = ({
 
 		const endPoint: Point = { x: target.x, y: target.y };
 
-		// Choose an anchor on the source: midpoint of the side facing the target
 		const centers = {
 			right: { x: rect.right, y: rect.top + rect.height / 2 },
 			left: { x: rect.left, y: rect.top + rect.height / 2 },
 		};
 
-		// Distances to target from each side center
 		const dists = Object.fromEntries(
 			Object.entries(centers).map(([side, p]) => [
 				side,
@@ -417,7 +502,6 @@ export const CurvedArrow: React.FC<ArrowProps> = ({
 		const bestSide = (Object.entries(dists).sort((a, b) => a[1] - b[1])[0][0] ||
 			"right") as keyof typeof centers;
 
-		// Nudge start point slightly outside the element for visual clarity
 		const nudge = (p: Point, side: keyof typeof centers, offset: number) => {
 			switch (side) {
 				case "right":
@@ -433,7 +517,6 @@ export const CurvedArrow: React.FC<ArrowProps> = ({
 		setEnd(endPoint);
 	};
 
-	// Throttle updates with rAF to avoid layout thrash
 	const scheduleCompute = () => {
 		if (rafRef.current != null) cancelAnimationFrame(rafRef.current);
 		rafRef.current = requestAnimationFrame(compute);
@@ -451,7 +534,6 @@ export const CurvedArrow: React.FC<ArrowProps> = ({
 		window.addEventListener("scroll", onScroll, { passive: true });
 		window.addEventListener("resize", onResize);
 
-		// Track source element size changes
 		const el = sourceRef.current;
 		if ("ResizeObserver" in window) {
 			roRef.current = new ResizeObserver(() => scheduleCompute());
@@ -475,8 +557,6 @@ export const CurvedArrow: React.FC<ArrowProps> = ({
 		const dx = end.x - start.x;
 		const dy = end.y - start.y;
 
-		// Control points: bend the curve based on the primary axis difference.
-		// This gives a nice S or C curve without sharp kinks.
 		const cpOffset = Math.max(Math.abs(dx), Math.abs(dy)) * curvature;
 
 		const c1: Point = { x: start.x + cpOffset * (dx >= 0 ? 1 : -1), y: start.y };
@@ -518,7 +598,6 @@ export const CurvedArrow: React.FC<ArrowProps> = ({
 
 			<path
 				d={d}
-				// stroke="var(--color-accent)"
 				stroke="var(--color-text-tertiary)"
 				strokeOpacity={0.20}
 				strokeWidth={1.6}
@@ -528,11 +607,9 @@ export const CurvedArrow: React.FC<ArrowProps> = ({
 				vectorEffect="non-scaling-stroke"
 				markerEnd="url(#discover-arrowhead)"
 			/>
-			{/* Soft squiggle overlay for hand-drawn feel */}
 			<g filter="url(#discover-squiggle)">
 				<path
 					d={d}
-					// stroke="var(--color-accent)"
 					stroke="var(--color-text-tertiary)"
 					strokeOpacity={0.12}
 					strokeWidth={1}
